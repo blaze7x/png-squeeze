@@ -1,0 +1,4 @@
+This entry includes code from the make.fun png-squeeze-01 kit, MIT License, Copyright (c) 2026 make.fun:
+- src/png.mjs: scorer/checker/png.mjs (unchanged apart from a header line)
+- src/screen.mjs: generator/subject/scale.mjs (filter choice list trimmed)
+The rest (main.ts, src/encode.mjs, src/deflate.mjs, src/budget.mjs) was written for this entry, MIT License (LICENSE).
