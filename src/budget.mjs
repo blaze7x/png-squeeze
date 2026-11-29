@@ -5,9 +5,9 @@
 export function deflateParams(bytes, bpp) {
   const small = bytes < 1.5e6;
   return {
-    iterations: small ? 8 : 5,
-    rounds: 2,
-    blockIterations: small ? 10 : 8,
+    iterations: small ? 3 : 2,
+    rounds: 1,
+    blockIterations: small ? 3 : 2,
     maxChain: 1024,
     inherit: 64,
     inheritChain: 32,
