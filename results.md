@@ -17,3 +17,5 @@
 | 12 | run-aware hash chains (key includes periodic run length, period = pixel size) + free distance-1/period matches; chain 1024 everywhere | 775,070 | 29.6 s |
 | 13 | more parser passes (small 8+2x10, large 5+2x8) | 775,930 | 36.2 s |
 | 14 | loss attribution vs zopfli (all of the gap is match bits; zopfli uses more blocks) -> finer starting chunks 256/512/1024 | 777,462 | 37.0 s |
+| 15 | block-layout polish on the fixed symbol stream (recursive best split + boundary re-placement/merge, 48-point grid) | 778,567 | 41.4 s |
+| 16 | same with a 24-point grid (not kept) | 778,308 | 39.3 s |

@@ -12,6 +12,7 @@ export function deflateParams(bytes, bpp) {
     inherit: 64,
     inheritChain: 32,
     period: bpp,
+    polish: true, // block-layout polish on the fixed symbol stream (recursive split + boundary re-placement)
     chunks: [256, 512, 1024], // finer starting chunks: more, better-fitted blocks (loss attribution vs zopfli, results.md row 14)
   };
 }

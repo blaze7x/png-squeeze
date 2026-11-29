@@ -500,7 +500,75 @@ function initialCosts() {
  * zlib stream of `data`. Options: iterations (cost-model refreshes), maxChain, long, chunks (initial block sizes in
  * symbols to try for the split). Returns the smallest stream over the iterations.
  */
-export function zdeflate(data, { iterations = 3, blockIterations = 0, rounds = 1, maxChain = 64, long = MAX_MATCH, period = 1, inherit = 1 << 30, inheritChain = 8, chunks = [1024, 2048, 4096], matches = null } = {}) {
+
+/** Symbol counts of [a, b) added to (sign 1) or taken from (sign -1) the given histograms. */
+function addRange(sym, a, b, llc, dc, sign) {
+  const { ll, dist } = sym;
+  for (let k = a; k < b; k++) {
+    const v = ll[k];
+    if (v < 256) llc[v] += sign;
+    else {
+      llc[257 + LEN_SYM[v - 256]] += sign;
+      dc[DIST_SYM[dist[k]]] += sign;
+    }
+  }
+}
+
+/** The cheapest single boundary inside [a, b) on a grid of `parts` steps, or null when none beats `limit` bits. */
+function bestSplit(sym, a, b, llc, dc, limit, parts) {
+  const step = Math.max(16, Math.floor((b - a) / parts));
+  if (b - a < 2 * step) return null;
+  const lc = new Int32Array(286), ldc = new Int32Array(30);
+  const rc = Int32Array.from(llc), rdc = Int32Array.from(dc);
+  let best = null;
+  let pos = a;
+  for (let p = a + step; p <= b - step; p += step) {
+    addRange(sym, pos, p, lc, ldc, 1);
+    addRange(sym, pos, p, rc, rdc, -1);
+    pos = p;
+    const bits = blockCost(lc, ldc).bits + blockCost(rc, rdc).bits;
+    if (bits < limit && (best === null || bits < best.bits)) best = { p, bits };
+  }
+  return best;
+}
+
+function blockOf(sym, a, b) {
+  const { llc, dc } = histogram(sym, a, b);
+  return { a, b, llc, dc, bits: blockCost(llc, dc).bits };
+}
+
+/**
+ * Block-layout polish on a fixed symbol stream: split blocks where one boundary pays (recursively), then re-place each
+ * boundary between two neighbours at its best grid point, merging them when one block is cheaper.
+ */
+function polishBlocks(sym, blocks, parts = 48) {
+  const out = [];
+  const stack = blocks.slice().reverse();
+  while (stack.length) {
+    const blk = stack.pop();
+    const s = bestSplit(sym, blk.a, blk.b, blk.llc, blk.dc, blk.bits - 16, parts);
+    if (s === null) { out.push(blk); continue; }
+    stack.push(blockOf(sym, s.p, blk.b), blockOf(sym, blk.a, s.p));
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k + 1 < out.length; k++) {
+      const x = out[k], y = out[k + 1];
+      const llc = new Uint32Array(286), dc = new Uint32Array(30);
+      for (let t = 0; t < 286; t++) llc[t] = x.llc[t] + y.llc[t];
+      for (let t = 0; t < 30; t++) dc[t] = x.dc[t] + y.dc[t];
+      const whole = blockCost(llc, dc).bits;
+      const now = x.bits + y.bits;
+      if (whole <= now) { out.splice(k, 2, { a: x.a, b: y.b, llc, dc, bits: whole }); k--; continue; }
+      const s = bestSplit(sym, x.a, y.b, llc, dc, now, parts * 2);
+      if (s !== null && s.p !== x.b) out.splice(k, 2, blockOf(sym, x.a, s.p), blockOf(sym, s.p, y.b));
+    }
+  }
+  let total = 0;
+  for (const b of out) total += b.bits;
+  return { blocks: out, total };
+}
+
+export function zdeflate(data, { iterations = 3, blockIterations = 0, rounds = 1, maxChain = 64, long = MAX_MATCH, period = 1, inherit = 1 << 30, inheritChain = 8, chunks = [1024, 2048, 4096], polish = false, matches = null } = {}) {
   const m = matches ?? findMatches(data, { maxChain, long, period, inherit, inheritChain });
   let costs = initialCosts();
   let best = null;
@@ -516,6 +584,7 @@ export function zdeflate(data, { iterations = 3, blockIterations = 0, rounds = 1
     llc[256] = 1;
     costs = { ll: entropyCosts(llc), d: entropyCosts(dc) };
   }
+  if (polish) { const pb = polishBlocks(best.sym, best.blocks); if (pb.total < best.total) best = { ...pb, sym: best.sym }; }
   for (let r = 0; r < rounds && blockIterations > 0 && best.blocks.length > 1; r++) {
     const refined = refineBlocks(data, m, best, blockIterations);
     if (refined.total >= best.total) break;
@@ -530,6 +599,7 @@ export function zdeflate(data, { iterations = 3, blockIterations = 0, rounds = 1
       }
     }
   }
+  if (polish) { const pb = polishBlocks(best.sym, best.blocks); if (pb.total < best.total) best = { ...pb, sym: best.sym }; }
   const w = new BitWriter((best.total >>> 3) + 1024);
   w.bits(0x78, 8);
   w.bits(0xda, 8);
